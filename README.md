@@ -4,6 +4,7 @@ A Microsoft Edge / Google Chrome extension (Manifest V3) that shows IMDb ratings
 
 - an IMDb badge on every title card: rows, Top 10, Continue Watching, search results and "More Like This"
 - the rating, vote count and a link to IMDb in the title details and on the featured title (billboard)
+- optionally, a **Play on TV** button that starts the title on an Android TV or Google TV through Home Assistant
 
 No API key or account is needed.
 
@@ -17,6 +18,38 @@ No API key or account is needed.
 Chrome works the same way via `chrome://extensions`.
 
 The toolbar popup can turn card badges and detail ratings on or off, shows the state of both datasets, forces an update and clears cached title-search matches.
+
+## Play on TV (optional)
+
+With [Home Assistant](https://www.home-assistant.io/), the extension adds a **Play on TV** button to Netflix title details. It starts the title in the Netflix app of an Android TV or Google TV.
+
+1. In Home Assistant, set up the [Android TV Remote](https://www.home-assistant.io/integrations/androidtv_remote/) integration for the TV.
+2. Add this automation, replacing the webhook id with a long random string and the entity with your TV's remote entity:
+
+   ```yaml
+   alias: Netflix - play title on TV
+   description: Called by the IMDb Ratings for Netflix browser extension.
+   mode: queued
+   triggers:
+     - trigger: webhook
+       webhook_id: REPLACE-WITH-A-LONG-RANDOM-ID
+       allowed_methods: [POST]
+       local_only: true
+   conditions:
+     - condition: template
+       value_template: "{{ trigger.json is defined and trigger.json.netflix_id | string is match('^[0-9]{4,12}$') }}"
+   actions:
+     - action: remote.turn_on
+       target:
+         entity_id: remote.living_room_tv
+       data:
+         activity: >-
+           https://www.netflix.com/{{ 'title' if trigger.json.action | default('play') == 'open' else 'watch' }}/{{ trigger.json.netflix_id }}?source=30
+   ```
+
+3. In the extension popup, enter `http://<home-assistant>:8123/api/webhook/<webhook id>` under **Play on TV**, press **Save** and allow access to Home Assistant.
+
+The button sends only the Netflix title id and name to that webhook. To let it wake the TV from standby, turn on the TV's network standby setting (on Sony TVs: Settings > Network & Internet > Remote start).
 
 ## How it works
 
@@ -39,6 +72,7 @@ The extension only contacts:
 | `datasets.imdbws.com` | ratings dataset | none |
 | `query.wikidata.org`, `qlever.dev` | weekly Netflix id to IMDb id list | none |
 | `v3.sg.media-imdb.com` | IMDb title search for titles missing from Wikidata | the Netflix title name |
+| your Home Assistant (optional) | Play on TV | the Netflix title id and name |
 
 There are no analytics and nothing is read from your Netflix account.
 
@@ -65,4 +99,4 @@ npm run icons     # regenerate icons (needs Python with Pillow)
 - Netflix changes its web markup from time to time; the selectors are at the top of `extension/content/content.js`.
 - Titles that are missing from both Wikidata and IMDb's search, or not yet rated on IMDb, get no badge. The details view then links to an IMDb search.
 - IMDb datasets are licensed for personal and non-commercial use only.
-- Browser extensions run only in desktop browsers, not in the Netflix apps on TVs, phones or consoles.
+- Browser extensions run only in desktop browsers, not in the Netflix apps on TVs, phones or consoles. Play on TV hands the chosen title over to the TV's own Netflix app instead.

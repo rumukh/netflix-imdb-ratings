@@ -1,3 +1,5 @@
+import { TV_WEBHOOK_KEY, originPattern, parseWebhookUrl } from '../lib/tv.js';
+
 const DEFAULTS = { showOnCards: true, showInDetails: true };
 const $ = (id) => document.getElementById(id);
 let pollTimer = null;
@@ -44,6 +46,45 @@ async function run(button, type) {
   }
 }
 
+function showTvStatus(text, isError = false) {
+  $('tvStatus').textContent = text;
+  $('tvStatus').classList.toggle('error', isError);
+}
+
+async function initTv() {
+  const { [TV_WEBHOOK_KEY]: saved = '' } = await chrome.storage.local.get(TV_WEBHOOK_KEY);
+  $('tvWebhookUrl').value = saved;
+  if (saved) {
+    const granted = await chrome.permissions.contains({ origins: [originPattern(saved)] }).catch(() => false);
+    showTvStatus(granted ? 'On' : 'Access not allowed yet: press Save', !granted);
+  }
+  $('tvSave').addEventListener('click', saveTv);
+}
+
+function saveTv() {
+  const raw = $('tvWebhookUrl').value.trim();
+  if (!raw) {
+    chrome.storage.local.remove(TV_WEBHOOK_KEY).then(() => showTvStatus('Off'));
+    return;
+  }
+  let url;
+  try {
+    url = parseWebhookUrl(raw);
+  } catch (error) {
+    showTvStatus(error.message, true);
+    return;
+  }
+  // Store first and ask for access in the same click: the permission prompt can close the popup.
+  const saving = chrome.storage.local.set({ [TV_WEBHOOK_KEY]: url.href });
+  chrome.permissions
+    .request({ origins: [originPattern(url)] })
+    .then(async (granted) => {
+      await saving;
+      showTvStatus(granted ? 'Saved' : 'Saved, but access to Home Assistant was not allowed', !granted);
+    })
+    .catch((error) => showTvStatus(String(error?.message ?? error), true));
+}
+
 async function init() {
   const settings = await chrome.storage.sync.get(DEFAULTS);
   for (const name of Object.keys(DEFAULTS)) {
@@ -53,6 +94,7 @@ async function init() {
   }
   $('refresh').addEventListener('click', (event) => run(event.currentTarget, 'refresh'));
   $('clear').addEventListener('click', (event) => run(event.currentTarget, 'clearCache'));
+  await initTv();
   await showStatus();
 }
 

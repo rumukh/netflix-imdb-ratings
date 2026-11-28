@@ -2,6 +2,7 @@ import { netflixMapStore, ratingsStore } from './lib/datasets.js';
 import { lookupNetflixMap } from './lib/netflix-map.js';
 import { lookupRating } from './lib/ratings-table.js';
 import { cacheKeyOf, clearMatchCache, countMatchCache, resolveImdbIds } from './lib/resolver.js';
+import { TV_WEBHOOK_KEY, buildPlayRequest, originPattern } from './lib/tv.js';
 
 const REFRESH_ALARM = 'refresh-datasets';
 const MAX_ITEMS_PER_REQUEST = 60;
@@ -80,6 +81,17 @@ const handlers = {
   },
   async clearCache() {
     return { removed: await clearMatchCache() };
+  },
+  async playOnTv(message) {
+    const { [TV_WEBHOOK_KEY]: webhookUrl } = await chrome.storage.local.get(TV_WEBHOOK_KEY);
+    if (!webhookUrl) throw new Error('Play on TV is not set up');
+    const { url, init } = buildPlayRequest(webhookUrl, message);
+    if (!(await chrome.permissions.contains({ origins: [originPattern(url)] }))) {
+      throw new Error('Allow access to Home Assistant: press Save in the extension popup');
+    }
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`Home Assistant answered HTTP ${response.status}`);
+    return { ok: true };
   },
 };
 

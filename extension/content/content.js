@@ -28,7 +28,9 @@
   const queued = new Map();
   const inflight = new Set();
   const failedAt = new Map();
+  const TV_WEBHOOK_KEY = 'tvWebhookUrl';
   let settings = { showOnCards: true, showInDetails: true };
+  let tvEnabled = false;
   let flushTimer = null;
   let scanTimer = null;
   let observer = null;
@@ -279,43 +281,118 @@
     node.title = state === 'missing' ? 'Search IMDb for this title' : 'Open on IMDb';
   }
 
-  function detailsNode(anchor, where) {
+  function detailsRow(anchor, where, variant) {
     const existing = where === 'after' ? anchor.nextElementSibling : anchor.lastElementChild;
-    if (existing?.classList.contains('nir-details')) {
+    if (existing?.classList.contains('nir-row')) {
       existing.dataset.nirOwner = OWNER;
       return existing;
     }
-    const node = el('a', 'nir-details');
-    node.target = '_blank';
-    node.rel = 'noopener noreferrer';
-    node.dataset.nirOwner = OWNER;
-    if (where === 'after') anchor.after(node);
-    else anchor.append(node);
-    return node;
+    const row = el('div', `nir-row ${variant}`);
+    row.dataset.nirOwner = OWNER;
+    const link = el('a', 'nir-details');
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    row.append(link);
+    if (where === 'after') anchor.after(row);
+    else anchor.append(row);
+    return row;
+  }
+
+  function tvIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'nir-tv-icon');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute(
+      'd',
+      'M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6H4zm4 13h8v2H8v-2zm2-11.5 5 3-5 3v-6z',
+    );
+    svg.append(path);
+    return svg;
+  }
+
+  function setTvState(button, state, message = '') {
+    const labels = { idle: 'Play on TV', sending: 'Sending to TV…', sent: 'Sent to TV', error: `TV: ${message}` };
+    button.dataset.tvState = state;
+    button.disabled = state === 'sending';
+    button.className = `nir-tv nir-tv-${state}`;
+    button.title = state === 'error' ? message : 'Play this title in the Netflix app on your TV';
+    button.replaceChildren(tvIcon(), el('span', 'nir-tv-label', labels[state]));
+  }
+
+  async function playOnTv(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.currentTarget;
+    const netflixId = button.dataset.netflixId;
+    if (button.dataset.tvState === 'sending' || !netflixId) return;
+    setTvState(button, 'sending');
+    let state = 'sent';
+    let message = '';
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'playOnTv', netflixId, title: button.dataset.title });
+      if (!response || response.error) throw new Error(response?.error || 'No response from the extension');
+    } catch (error) {
+      state = 'error';
+      message = String(error?.message || error);
+    }
+    if (button.dataset.netflixId !== netflixId) return;
+    setTvState(button, state, message);
+    setTimeout(() => {
+      if (button.isConnected && button.dataset.netflixId === netflixId && button.dataset.tvState === state) {
+        setTvState(button, 'idle');
+      }
+    }, state === 'error' ? 8000 : 4000);
+  }
+
+  function renderTvButton(row, netflixId, title) {
+    let button = row.querySelector('.nir-tv');
+    if (!tvEnabled || !netflixId) {
+      button?.remove();
+      return;
+    }
+    if (!button) {
+      button = el('button', 'nir-tv');
+      button.type = 'button';
+      button.addEventListener('click', playOnTv);
+      row.append(button);
+    }
+    if (button.dataset.netflixId !== netflixId) {
+      button.dataset.netflixId = netflixId;
+      button.dataset.title = title;
+      setTvState(button, 'idle');
+    }
   }
 
   function renderModal(modal) {
     const anchor = modal.querySelector('.previewModal--detailsMetadata-info');
-    const existing = modal.querySelectorAll('.nir-details');
-    if (!settings.showInDetails || !anchor) {
+    const existing = modal.querySelectorAll('.nir-row');
+    const netflixId = modal.dataset.nirId || null;
+    if (!anchor || !(settings.showInDetails || (tvEnabled && netflixId))) {
       existing.forEach((n) => n.remove());
       return;
     }
-    const node = detailsNode(anchor, 'after');
-    existing.forEach((n) => n !== node && n.remove());
-    fillDetails(node, modal.dataset.nirKey, modal.dataset.nirTitle ?? '', 'nir-modal');
+    const row = detailsRow(anchor, 'after', 'nir-modal');
+    existing.forEach((n) => n !== row && n.remove());
+    const link = row.querySelector('.nir-details');
+    link.hidden = !settings.showInDetails;
+    fillDetails(link, modal.dataset.nirKey, modal.dataset.nirTitle ?? '', 'nir-modal');
+    renderTvButton(row, netflixId, modal.dataset.nirTitle ?? '');
   }
 
   function renderBillboard(billboard) {
     const anchor = billboard.querySelector('[data-uia="billboard-title"]');
-    const existing = billboard.querySelectorAll('.nir-details');
+    const existing = billboard.querySelectorAll('.nir-row');
     if (!settings.showInDetails || !anchor) {
       existing.forEach((n) => n.remove());
       return;
     }
-    const node = detailsNode(anchor, 'append');
-    existing.forEach((n) => n !== node && n.remove());
-    fillDetails(node, billboard.dataset.nirKey, billboard.dataset.nirTitle ?? '', 'nir-billboard');
+    const row = detailsRow(anchor, 'append', 'nir-billboard');
+    existing.forEach((n) => n !== row && n.remove());
+    fillDetails(row.querySelector('.nir-details'), billboard.dataset.nirKey, billboard.dataset.nirTitle ?? '', 'nir-billboard');
   }
 
   function renderAll() {
@@ -332,6 +409,7 @@
     if (node.dataset.nirKey !== item.key) {
       node.dataset.nirKey = item.key;
       node.dataset.nirTitle = item.title;
+      node.dataset.nirId = item.id ?? '';
       node.dataset.nirKind = kind;
     }
     request(item);
@@ -345,8 +423,10 @@
       return;
     }
     if (settings.showOnCards) document.querySelectorAll(CARD_SELECTOR).forEach((card) => bind(card, 'card', cardItem(card)));
-    if (settings.showInDetails) {
+    if (settings.showInDetails || tvEnabled) {
       document.querySelectorAll(MODAL_SELECTOR).forEach((modal) => bind(modal, 'modal', modalItem(modal)));
+    }
+    if (settings.showInDetails) {
       document.querySelectorAll(BILLBOARD_SELECTOR).forEach((b) => bind(b, 'billboard', billboardItem(b)));
     }
     renderAll();
@@ -368,14 +448,20 @@
 
   function start() {
     window.__netflixImdbRatings = { owner: OWNER, stop };
-    chrome.storage.sync.get(settings).then((stored) => {
+    Promise.all([chrome.storage.sync.get(settings), chrome.storage.local.get(TV_WEBHOOK_KEY)]).then(([stored, local]) => {
       settings = { ...settings, ...stored };
+      tvEnabled = Boolean(local[TV_WEBHOOK_KEY]);
       scan();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'sync') return;
-      for (const [name, { newValue }] of Object.entries(changes)) {
-        if (name in settings) settings[name] = newValue;
+      if (area === 'sync') {
+        for (const [name, { newValue }] of Object.entries(changes)) {
+          if (name in settings) settings[name] = newValue;
+        }
+      } else if (area === 'local' && TV_WEBHOOK_KEY in changes) {
+        tvEnabled = Boolean(changes[TV_WEBHOOK_KEY].newValue);
+      } else {
+        return;
       }
       scan();
     });

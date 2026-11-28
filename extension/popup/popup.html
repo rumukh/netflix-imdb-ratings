@@ -28,6 +28,17 @@
       <button id="clear" type="button" title="Forget cached title search matches">Re-match titles</button>
     </section>
 
+    <section class="tv">
+      <h2>Play on TV</h2>
+      <label for="tvWebhookUrl">Home Assistant webhook URL</label>
+      <input id="tvWebhookUrl" type="url" placeholder="http://homeassistant.local:8123/api/webhook/…" spellcheck="false" autocomplete="off" />
+      <div class="tv-actions">
+        <button id="tvSave" type="button">Save</button>
+        <span id="tvStatus" role="status"></span>
+      </div>
+      <p class="hint">Adds a "Play on TV" button to Netflix title details. Leave empty and save to turn it off.</p>
+    </section>
+
     <footer>
       Ratings from the
       <a href="https://developer.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener">IMDb datasets</a>
