@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>IMDb Ratings for Netflix</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="logo">IMDb</span>
+      <h1>Ratings for Netflix</h1>
+    </header>
+
+    <section class="toggles">
+      <label><input type="checkbox" id="showOnCards" /> Badges on title cards</label>
+      <label><input type="checkbox" id="showInDetails" /> Rating in title details and featured title</label>
+    </section>
+
+    <section class="status">
+      <div class="row"><span class="label">IMDb ratings</span><span id="dataset">…</span></div>
+      <div class="row"><span class="label">Matched titles</span><span id="matches">…</span></div>
+      <div id="error" class="error" hidden></div>
+    </section>
+
+    <section class="actions">
+      <button id="refresh" type="button">Update ratings</button>
+      <button id="clear" type="button" title="Forget cached Netflix to IMDb matches">Re-match titles</button>
+    </section>
+
+    <footer>
+      Ratings from the
+      <a href="https://developer.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener">IMDb datasets</a>
+      (personal, non-commercial use), refreshed daily. Matching via
+      <a href="https://www.wikidata.org/wiki/Property:P1874" target="_blank" rel="noopener">Wikidata</a> and IMDb search.
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

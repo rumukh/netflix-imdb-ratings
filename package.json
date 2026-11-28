@@ -1,0 +1,16 @@
+{
+  "name": "netflix-imdb-ratings",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser extension (Edge/Chrome) that shows IMDb ratings for films and series on Netflix",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "smoke": "node scripts/smoke.mjs",
+    "icons": "python scripts/make-icons.py"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

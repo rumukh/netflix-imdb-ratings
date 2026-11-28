@@ -1,0 +1,103 @@
+[data-nir-pos] {
+  position: relative;
+}
+
+.nir-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 2px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.8);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: 700 12px/1.25 'Netflix Sans', 'Helvetica Neue', 'Segoe UI', Roboto, Arial, sans-serif;
+  letter-spacing: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.nir-logo {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f5c518;
+  color: #000;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: -0.2px;
+}
+
+.nir-tier-great .nir-score {
+  color: #46d369;
+}
+
+.nir-tier-good .nir-score {
+  color: #fff;
+}
+
+.nir-tier-ok .nir-score {
+  color: #f5b041;
+}
+
+.nir-tier-poor .nir-score {
+  color: #ff7a7a;
+}
+
+.nir-details {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 4px;
+  color: #fff;
+  font: 400 16px/1.3 'Netflix Sans', 'Helvetica Neue', 'Segoe UI', Roboto, Arial, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.nir-details.nir-loading {
+  cursor: default;
+}
+
+.nir-details .nir-logo {
+  padding: 2px 6px;
+  font-size: 13px;
+}
+
+.nir-details .nir-star {
+  color: #f5c518;
+  font-size: 18px;
+}
+
+.nir-details .nir-score {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nir-details .nir-outof {
+  margin-left: -4px;
+  color: #a3a3a3;
+  font-size: 14px;
+}
+
+.nir-details .nir-votes,
+.nir-details .nir-muted {
+  color: #bcbcbc;
+  font-size: 14px;
+}
+
+.nir-details[href]:hover .nir-votes,
+.nir-details[href]:hover .nir-muted {
+  color: #fff;
+  text-decoration: underline;
+}
+
+.nir-details.nir-billboard {
+  margin-top: 14px;
+  font-size: 18px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
