@@ -4,20 +4,12 @@ import { beforeEach, test } from 'node:test';
 import { cacheKeyOf, clearMatchCache, resolveImdbIds } from '../extension/lib/resolver.js';
 
 let store;
-let calls;
-let wikidata;
-let wikidataFails;
+let searches;
 let suggestions;
-
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
 
 beforeEach(() => {
   store = new Map();
-  calls = [];
-  wikidata = {};
-  wikidataFails = false;
+  searches = [];
   suggestions = {};
   globalThis.chrome = {
     storage: {
@@ -37,81 +29,73 @@ beforeEach(() => {
   };
   globalThis.fetch = async (url) => {
     const u = new URL(url);
-    calls.push(u.hostname);
-    if (u.hostname === 'query.wikidata.org') {
-      if (wikidataFails) return json({}, 503);
-      const asked = [...u.searchParams.get('query').matchAll(/"(\d+)"/g)].map((m) => m[1]);
-      const bindings = asked.flatMap((nf) => (wikidata[nf] ?? []).map((imdb) => ({ nf: { value: nf }, imdb: { value: imdb } })));
-      return json({ results: { bindings } });
-    }
-    if (u.hostname === 'v3.sg.media-imdb.com') {
-      const q = decodeURIComponent(u.pathname.split('/').pop().replace(/\.json$/, ''));
-      return json({ d: suggestions[q] ?? [], q });
-    }
-    throw new Error(`unexpected fetch ${url}`);
+    if (u.hostname !== 'v3.sg.media-imdb.com') throw new Error(`unexpected fetch ${url}`);
+    const q = decodeURIComponent(u.pathname.split('/').pop().replace(/\.json$/, ''));
+    searches.push(q);
+    return new Response(JSON.stringify({ d: suggestions[q] ?? [], q }), { headers: { 'content-type': 'application/json' } });
   };
 });
 
-test('uses Wikidata for Netflix ids, caches the match and skips IMDb search', async () => {
-  wikidata = { 80057281: ['tt4574334'] };
-  const item = { id: '80057281', title: 'Stranger Things' };
-  assert.equal((await resolveImdbIds([item])).get(cacheKeyOf(item)), 'tt4574334');
-  assert.deepEqual(calls, ['query.wikidata.org']);
-  assert.equal(store.get('m:80057281').src, 'wikidata');
+const mapOf = (pairs) => (netflixId) => pairs[netflixId] ?? [];
 
-  calls = [];
-  assert.equal((await resolveImdbIds([{ ...item, title: 'Something else' }])).get(cacheKeyOf(item)), 'tt4574334');
-  assert.deepEqual(calls, [], 'Wikidata matches are cached regardless of the displayed title');
+test('uses the Netflix id map without searching or caching', async () => {
+  const item = { id: '81727408', title: 'Trouble' };
+  const result = await resolveImdbIds([item], { netflixImdbIds: mapOf({ 81727408: ['tt30217143'] }) });
+  assert.equal(result.get(cacheKeyOf(item)), 'tt30217143');
+  assert.deepEqual(searches, []);
+  assert.equal(store.size, 0);
 });
 
-test('picks the most voted IMDb id when Wikidata lists several', async () => {
-  wikidata = { 81000001: ['tt0000010', 'tt0000020'] };
-  const votes = { tt0000010: 50, tt0000020: 5000 };
+test('picks the most voted IMDb id when the map lists several', async () => {
   const item = { id: '81000001', title: 'X' };
-  const result = await resolveImdbIds([item], { votesOf: (id) => votes[id] });
+  const votes = { tt0000010: 50, tt0000020: 5000 };
+  const result = await resolveImdbIds([item], {
+    votesOf: (id) => votes[id],
+    netflixImdbIds: mapOf({ 81000001: ['tt0000010', 'tt0000020'] }),
+  });
   assert.equal(result.get(cacheKeyOf(item)), 'tt0000020');
 });
 
-test('falls back to IMDb search and redoes fuzzy matches when Netflix shows more details', async () => {
+test('falls back to IMDb search and redoes the match when Netflix shows more details', async () => {
   suggestions['lupin'] = [
     { id: 'tt0000001', l: 'Lupin', qid: 'movie', y: 2004 },
     { id: 'tt2531336', l: 'Lupin', qid: 'tvSeries', y: 2021 },
   ];
-  const bare = { id: '80994082', title: 'Lupin' };
-  assert.equal((await resolveImdbIds([bare])).get(cacheKeyOf(bare)), 'tt0000001');
-  assert.deepEqual(calls, ['query.wikidata.org', 'v3.sg.media-imdb.com']);
+  const map = mapOf({});
+  const bare = { id: '80994082', title: 'Lupin', lang: 'en' };
+  assert.equal((await resolveImdbIds([bare], { netflixImdbIds: map })).get(cacheKeyOf(bare)), 'tt0000001');
 
-  calls = [];
-  const detailed = { id: '80994082', title: 'Lupin', year: 2026, type: 'series' };
-  assert.equal((await resolveImdbIds([detailed])).get(cacheKeyOf(detailed)), 'tt2531336');
-  assert.ok(calls.includes('v3.sg.media-imdb.com'));
+  const detailed = { ...bare, year: 2026, type: 'series' };
+  assert.equal((await resolveImdbIds([detailed], { netflixImdbIds: map })).get(cacheKeyOf(detailed)), 'tt2531336');
+  assert.equal(searches.length, 2);
 
-  calls = [];
-  assert.equal((await resolveImdbIds([detailed])).get(cacheKeyOf(detailed)), 'tt2531336');
-  assert.deepEqual(calls, [], 'served from cache');
+  assert.equal((await resolveImdbIds([detailed], { netflixImdbIds: map })).get(cacheKeyOf(detailed)), 'tt2531336');
+  assert.equal(searches.length, 2, 'served from cache');
 });
 
 test('re-resolves a search match when the same Netflix id shows a different title', async () => {
   suggestions['old title'] = [{ id: 'tt0000111', l: 'Old Title', qid: 'movie', y: 2020 }];
   suggestions['new title'] = [{ id: 'tt0000222', l: 'New Title', qid: 'movie', y: 2021 }];
-  await resolveImdbIds([{ id: '81111111', title: 'Old Title' }]);
-  const result = await resolveImdbIds([{ id: '81111111', title: 'New Title' }]);
+  const map = mapOf({});
+  await resolveImdbIds([{ id: '81111111', title: 'Old Title' }], { netflixImdbIds: map });
+  const result = await resolveImdbIds([{ id: '81111111', title: 'New Title' }], { netflixImdbIds: map });
   assert.equal(result.get('m:81111111'), 'tt0000222');
 });
 
-test('title-only items never query Wikidata', async () => {
+test('the id map takes precedence over an earlier cached search match', async () => {
+  suggestions['trouble'] = [{ id: 'tt9999999', l: 'Trouble', qid: 'movie', y: 2024 }];
+  const item = { id: '81727408', title: 'Trouble' };
+  assert.equal((await resolveImdbIds([item], { netflixImdbIds: () => null })).get(cacheKeyOf(item)), 'tt9999999');
+  assert.equal(store.get('m:81727408').degraded, true, 'search made without the map expires sooner');
+  const later = await resolveImdbIds([item], { netflixImdbIds: mapOf({ 81727408: ['tt30217143'] }) });
+  assert.equal(later.get(cacheKeyOf(item)), 'tt30217143');
+});
+
+test('title-only items are matched by search and cached by title', async () => {
   suggestions['the good doctor'] = [{ id: 'tt6470478', l: 'The Good Doctor', qid: 'tvSeries', y: 2017 }];
   const item = { title: 'The Good Doctor' };
   assert.equal((await resolveImdbIds([item])).get(cacheKeyOf(item)), 'tt6470478');
-  assert.deepEqual(calls, ['v3.sg.media-imdb.com']);
-});
-
-test('marks search matches as degraded when Wikidata is unavailable', async () => {
-  wikidataFails = true;
-  suggestions['squid game'] = [{ id: 'tt10919420', l: 'Squid Game', qid: 'tvSeries', y: 2021 }];
-  const item = { id: '81040344', title: 'Squid Game' };
-  assert.equal((await resolveImdbIds([item])).get(cacheKeyOf(item)), 'tt10919420');
-  assert.equal(store.get('m:81040344').degraded, true);
+  assert.ok(store.has(cacheKeyOf(item)));
   assert.equal(await clearMatchCache(), 1);
   assert.equal(store.size, 0);
 });

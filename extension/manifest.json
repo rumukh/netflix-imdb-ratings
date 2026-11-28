@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "IMDb Ratings for Netflix",
   "short_name": "Netflix IMDb",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Shows IMDb ratings for films and series on Netflix: on title cards, the featured title and title details.",
   "minimum_chrome_version": "110",
   "icons": {
@@ -11,11 +11,13 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage", "unlimitedStorage", "alarms"],
+  "permissions": ["storage", "unlimitedStorage", "alarms", "scripting"],
   "host_permissions": [
+    "https://www.netflix.com/*",
     "https://datasets.imdbws.com/*",
     "https://v3.sg.media-imdb.com/*",
-    "https://query.wikidata.org/*"
+    "https://query.wikidata.org/*",
+    "https://qlever.dev/*"
   ],
   "background": {
     "service_worker": "background.js",

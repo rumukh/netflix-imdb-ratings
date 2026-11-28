@@ -1,8 +1,13 @@
 (() => {
   'use strict';
 
-  if (window.__netflixImdbRatingsLoaded) return;
-  window.__netflixImdbRatingsLoaded = true;
+  // The script is injected again into open tabs when the extension is installed or updated;
+  // the newest copy takes over from the previous one.
+  try {
+    window.__netflixImdbRatings?.stop();
+  } catch {
+    // The previous copy belongs to an unloaded version of the extension.
+  }
 
   const CARD_SELECTOR = [
     'a[data-uia$="-card"][aria-label]',
@@ -10,8 +15,9 @@
   ].join(',');
   const MODAL_SELECTOR = '.previewModal--container';
   const BILLBOARD_SELECTOR = 'section[data-uia="billboard"][aria-label]';
-  const BATCH_DELAY_MS = 120;
-  const MAX_BATCH = 40;
+  const OWNER = Math.random().toString(36).slice(2);
+  const BATCH_DELAY_MS = 100;
+  const MAX_BATCH = 20;
   const RETRY_AFTER_MS = 30_000;
   const SERIES_HINT =
     /(season|part|episode|series|volume|collection|chapter|staffel|folge|sezon|odcin|сезон|сери|эпизод|temporada|episodio|saison|épisode|stagion|episod|seizoen|aflevering|säsong|sæson|sesong|kausi|jakso)/iu;
@@ -34,6 +40,27 @@
     const s = String(value ?? '');
     const m = /\/(?:watch|title)\/(\d{4,})/.exec(s) || /[?&]jbv=(\d{4,})/.exec(s);
     return m ? m[1] : null;
+  }
+
+  // "More Like This" cards have no link; Netflix's tracking data on their descendants names the title.
+  function trackingVideoId(root) {
+    const ids = new Set();
+    for (const node of root.querySelectorAll('[data-ui-tracking-context]')) {
+      const raw = node.getAttribute('data-ui-tracking-context') ?? '';
+      let context = null;
+      try {
+        context = JSON.parse(decodeURIComponent(raw));
+      } catch {
+        try {
+          context = JSON.parse(raw);
+        } catch {
+          continue;
+        }
+      }
+      const id = String(context?.video_id ?? '');
+      if (/^\d{4,12}$/.test(id)) ids.add(id);
+    }
+    return ids.size === 1 ? [...ids][0] : null;
   }
 
   function currentDetailId() {
@@ -61,7 +88,7 @@
     title = cleanTitle(title);
     if (!id && !title) return null;
     const key = id ? `id:${id}|${title.toLowerCase()}` : `t:${title.toLowerCase()}|${year ?? ''}|${type ?? ''}`;
-    return { key, id, title, year, type };
+    return { key, id, title, year, type, lang: document.documentElement.lang || '' };
   }
 
   function cardItem(card) {
@@ -69,7 +96,7 @@
     const id = netflixIdFrom(card.getAttribute('href'));
     if (card.matches('.titleCard--container')) {
       return makeItem({
-        id,
+        id: id ?? trackingVideoId(card),
         title,
         year: yearFrom(card),
         type: typeFromDuration(card.querySelector('.duration')?.textContent),
@@ -196,16 +223,20 @@
       badge?.remove();
       return;
     }
+    if (badge) badge.dataset.nirOwner = OWNER;
     const state = `${key}|${result.rating}`;
     if (badge?.dataset.state === state) return;
     if (!badge) {
       badge = el('span', 'nir-badge');
       badge.setAttribute('aria-hidden', 'true');
+      badge.dataset.nirOwner = OWNER;
       ensurePositioned(host);
       host.append(badge);
     }
+    // "More Like This" images carry the runtime/season count in their top-right corner.
+    const corner = host.matches('.titleCard-imageWrapper') ? ' nir-badge-bottom' : '';
     badge.dataset.state = state;
-    badge.className = `nir-badge ${tierClass(result.rating)}`;
+    badge.className = `nir-badge${corner} ${tierClass(result.rating)}`;
     badge.title = `IMDb ${result.rating.toFixed(1)}/10${result.votes ? ` · ${formatVotes(result.votes)} votes` : ''}`;
     badge.replaceChildren(el('span', 'nir-logo', 'IMDb'), el('span', 'nir-score', result.rating.toFixed(1)));
   }
@@ -250,10 +281,14 @@
 
   function detailsNode(anchor, where) {
     const existing = where === 'after' ? anchor.nextElementSibling : anchor.lastElementChild;
-    if (existing?.classList.contains('nir-details')) return existing;
+    if (existing?.classList.contains('nir-details')) {
+      existing.dataset.nirOwner = OWNER;
+      return existing;
+    }
     const node = el('a', 'nir-details');
     node.target = '_blank';
     node.rel = 'noopener noreferrer';
+    node.dataset.nirOwner = OWNER;
     if (where === 'after') anchor.after(node);
     else anchor.append(node);
     return node;
@@ -305,6 +340,10 @@
   function scan() {
     scanTimer = null;
     if (stopped) return;
+    if (!chrome.runtime?.id) {
+      stop();
+      return;
+    }
     if (settings.showOnCards) document.querySelectorAll(CARD_SELECTOR).forEach((card) => bind(card, 'card', cardItem(card)));
     if (settings.showInDetails) {
       document.querySelectorAll(MODAL_SELECTOR).forEach((modal) => bind(modal, 'modal', modalItem(modal)));
@@ -320,10 +359,15 @@
   function stop() {
     stopped = true;
     observer?.disconnect();
-    document.querySelectorAll('.nir-badge, .nir-details').forEach((n) => n.remove());
+    clearTimeout(scanTimer);
+    clearTimeout(flushTimer);
+    window.removeEventListener('popstate', scheduleScan);
+    document.querySelectorAll(`[data-nir-owner="${OWNER}"]`).forEach((n) => n.remove());
+    if (window.__netflixImdbRatings?.owner === OWNER) delete window.__netflixImdbRatings;
   }
 
   function start() {
+    window.__netflixImdbRatings = { owner: OWNER, stop };
     chrome.storage.sync.get(settings).then((stored) => {
       settings = { ...settings, ...stored };
       scan();

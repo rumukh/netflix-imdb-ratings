@@ -1,8 +1,9 @@
-import { getRatingsStatus, getRatingsTable, isRefreshDue, refreshRatings } from './lib/ratings-store.js';
+import { netflixMapStore, ratingsStore } from './lib/datasets.js';
+import { lookupNetflixMap } from './lib/netflix-map.js';
 import { lookupRating } from './lib/ratings-table.js';
 import { cacheKeyOf, clearMatchCache, countMatchCache, resolveImdbIds } from './lib/resolver.js';
 
-const REFRESH_ALARM = 'refresh-imdb-ratings';
+const REFRESH_ALARM = 'refresh-datasets';
 const MAX_ITEMS_PER_REQUEST = 60;
 
 const warn = (error) => console.warn('[netflix-imdb]', error);
@@ -13,11 +14,32 @@ async function ensureRefreshAlarm() {
   }
 }
 
+/** Loads both datasets (downloading them if missing) and refreshes the stale ones. Never rejects. */
+function refreshDatasets({ force = false } = {}) {
+  return Promise.allSettled(
+    [ratingsStore, netflixMapStore].map((store) => store.get().then(() => store.refresh({ force }))),
+  );
+}
+
+// Content scripts declared in the manifest only reach pages loaded after install/update.
+async function injectIntoOpenNetflixTabs() {
+  const tabs = await chrome.tabs.query({ url: 'https://www.netflix.com/*' });
+  await Promise.all(
+    tabs.map(async (tab) => {
+      try {
+        await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['content/content.css'] });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/content.js'] });
+      } catch (error) {
+        warn(error);
+      }
+    }),
+  );
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   ensureRefreshAlarm().catch(warn);
-  getRatingsTable()
-    .then(() => refreshRatings())
-    .catch(warn);
+  refreshDatasets();
+  injectIntoOpenNetflixTabs().catch(warn);
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -25,16 +47,17 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === REFRESH_ALARM) refreshRatings().catch(warn);
+  if (alarm.name === REFRESH_ALARM) refreshDatasets();
 });
 
 const handlers = {
   async lookup(message) {
     const items = sanitizeItems(message.items);
-    const table = await getRatingsTable();
-    if (table && isRefreshDue()) refreshRatings().catch(warn);
+    const [table, netflixMap] = await Promise.all([ratingsStore.get(), netflixMapStore.get()]);
+    if (ratingsStore.isRefreshDue() || netflixMapStore.isRefreshDue()) refreshDatasets();
     const votesOf = (imdbId) => (table ? (lookupRating(table, imdbId)?.votes ?? 0) : 0);
-    const imdbIds = await resolveImdbIds(items, { votesOf });
+    const netflixImdbIds = (netflixId) => (netflixMap ? lookupNetflixMap(netflixMap, netflixId) : null);
+    const imdbIds = await resolveImdbIds(items, { votesOf, netflixImdbIds });
     const results = {};
     for (const item of items) {
       const imdbId = imdbIds.get(cacheKeyOf(item)) ?? null;
@@ -44,10 +67,15 @@ const handlers = {
     return { results, ratingsAvailable: Boolean(table) };
   },
   async status() {
-    return { ratings: await getRatingsStatus(), cachedMatches: await countMatchCache() };
+    const [ratings, netflixMap, cachedMatches] = await Promise.all([
+      ratingsStore.status(),
+      netflixMapStore.status(),
+      countMatchCache(),
+    ]);
+    return { ratings, netflixMap, cachedMatches };
   },
   async refresh() {
-    await refreshRatings({ force: true });
+    await refreshDatasets({ force: true });
     return handlers.status();
   },
   async clearCache() {
@@ -76,6 +104,7 @@ function sanitizeItems(raw) {
       title,
       year: year >= 1880 && year <= 2100 ? year : null,
       type: item.type === 'series' || item.type === 'movie' ? item.type : null,
+      lang: typeof item.lang === 'string' ? item.lang.slice(0, 16) : '',
     });
   }
   return [...byKey.values()];

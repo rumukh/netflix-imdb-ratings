@@ -9,20 +9,25 @@ function formatDate(value) {
     : 'unknown date';
 }
 
+function describe(dataset, unit) {
+  if (dataset?.refreshing && !dataset?.count) return 'Downloading…';
+  if (dataset?.count) return `${dataset.count.toLocaleString()} ${unit} · ${formatDate(dataset.lastModified ?? dataset.fetchedAt)}`;
+  return 'Not downloaded yet';
+}
+
 async function showStatus() {
   const status = await chrome.runtime.sendMessage({ type: 'status' }).catch((error) => ({ error: String(error) }));
-  const ratings = status?.ratings;
-  if (ratings?.refreshing) $('dataset').textContent = 'Downloading…';
-  else if (ratings?.count) $('dataset').textContent = `${ratings.count.toLocaleString()} titles · ${formatDate(ratings.lastModified ?? ratings.fetchedAt)}`;
-  else $('dataset').textContent = 'Not downloaded yet';
+  $('dataset').textContent = describe(status?.ratings, 'titles');
+  $('netflixMap').textContent = describe(status?.netflixMap, 'titles');
   $('matches').textContent = String(status?.cachedMatches ?? 0);
 
-  const error = status?.error ?? ratings?.lastError;
-  $('error').hidden = !error;
-  $('error').textContent = error ?? '';
+  const errors = [status?.error, status?.ratings?.lastError, status?.netflixMap?.lastError].filter(Boolean);
+  $('error').hidden = !errors.length;
+  $('error').textContent = errors.join(' · ');
 
   clearTimeout(pollTimer);
-  if (ratings?.refreshing || !ratings?.count) pollTimer = setTimeout(showStatus, 1500);
+  const busy = [status?.ratings, status?.netflixMap].some((d) => d?.refreshing || !d?.count);
+  if (busy) pollTimer = setTimeout(showStatus, 1500);
 }
 
 async function run(button, type) {

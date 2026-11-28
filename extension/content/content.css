@@ -21,6 +21,13 @@
   user-select: none;
 }
 
+.nir-badge.nir-badge-bottom {
+  top: auto;
+  right: auto;
+  bottom: 6px;
+  left: 6px;
+}
+
 .nir-logo {
   padding: 1px 4px;
   border-radius: 3px;

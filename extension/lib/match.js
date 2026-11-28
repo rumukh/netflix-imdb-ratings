@@ -21,15 +21,17 @@ export function parseEndYear(range) {
 }
 
 /**
- * Picks the IMDb suggestion that best matches a Netflix title.
- * IMDb already ranks suggestions by relevance/popularity and resolves
- * localized titles (e.g. "Dom z papieru" -> "Money Heist"), so the rank is
- * the base score and the year/type shown by Netflix are used to disambiguate.
+ * Picks the IMDb suggestion that matches a Netflix title, or null when unsure.
+ * Only exact title matches are considered, plus IMDb's top hit, which also covers
+ * localized titles (e.g. "Dom z papieru" -> "Money Heist"). With an English Netflix
+ * UI the top hit must have a similar title unless year and type confirm it.
+ * Year and type shown by Netflix rule out contradicting candidates.
  */
 export function pickBestCandidate(query, suggestions) {
   const want = normalizeTitle(query?.title);
   const year = Number(query?.year) || null;
   const type = query?.type === 'series' || query?.type === 'movie' ? query.type : null;
+  const english = !query?.lang || /^en\b/i.test(query.lang);
   const list = (Array.isArray(suggestions) ? suggestions : []).filter(
     (s) => typeof s?.id === 'string' && /^tt\d+$/.test(s.id) && (SERIES_TYPES.has(s.qid) || FILM_TYPES.has(s.qid)),
   );
@@ -37,23 +39,27 @@ export function pickBestCandidate(query, suggestions) {
   let best = null;
   let bestScore = -Infinity;
   list.forEach((s, index) => {
-    let score = [3, 2, 1.5][index] ?? 1;
     const got = normalizeTitle(s.l);
-    if (want && got === want) score += 3;
-    else if (want && got && (got.includes(want) || want.includes(got))) score += 1;
+    const exact = Boolean(want) && got === want;
+    if (!exact) {
+      if (index !== 0) return;
+      if (english && !(year && type) && !similarTitles(want, got)) return;
+    }
 
     const isSeries = SERIES_TYPES.has(s.qid);
-    if (type) score += (type === 'series') === isSeries ? 2 : -4;
+    if (type && (type === 'series') !== isSeries) return;
 
+    let score = (exact ? 10 : 0) - index * 0.1;
     const start = Number(s.y) || null;
     if (year && start) {
       if (isSeries) {
         // Netflix shows the year of the latest season, IMDb the first air year.
         const end = parseEndYear(s.yr);
-        score += start <= year + 1 && (end == null || end >= year - 1) ? 2 : -3;
+        if (start > year + 1 || (end != null && end < year - 1)) return;
       } else {
         const diff = Math.abs(start - year);
-        score += diff <= 1 ? 3 : diff === 2 ? 0.5 : -3;
+        if (diff > 2) return;
+        if (diff <= 1) score += 2;
       }
     }
 
@@ -63,8 +69,18 @@ export function pickBestCandidate(query, suggestions) {
     }
   });
 
-  if (!best || bestScore < 3) return null;
-  return { id: best.id, title: best.l ?? null, year: Number(best.y) || null, qid: best.qid, score: bestScore };
+  return best ? { id: best.id, title: best.l ?? null, year: Number(best.y) || null, qid: best.qid } : null;
+}
+
+/** True when the shorter normalized title's words all appear in the longer one, covering at least half of it. */
+export function similarTitles(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const ta = a.split(' ');
+  const tb = b.split(' ');
+  const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  const words = new Set(long);
+  return short.every((w) => words.has(w)) && short.length / long.length >= 0.5;
 }
 
 export function parseNetflixId(url) {
