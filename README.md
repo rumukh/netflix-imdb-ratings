@@ -1,4 +1,5 @@
 # IMDb Ratings for Netflix
+<img width="1100" height="814" alt="image" src="https://github.com/user-attachments/assets/e4efd86a-d45a-4f5f-a7ab-90a258636d18" />
 
 A Microsoft Edge / Google Chrome extension (Manifest V3) that shows IMDb ratings for films and series on [netflix.com](https://www.netflix.com):
 
