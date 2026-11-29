@@ -100,3 +100,7 @@ npm run icons     # regenerate icons (needs Python with Pillow)
 - Titles that are missing from both Wikidata and IMDb's search, or not yet rated on IMDb, get no badge. The details view then links to an IMDb search.
 - IMDb datasets are licensed for personal and non-commercial use only.
 - Browser extensions run only in desktop browsers, not in the Netflix apps on TVs, phones or consoles. Play on TV hands the chosen title over to the TV's own Netflix app instead.
+
+## Disclaimer
+
+This is an independent hobby project, not affiliated with or endorsed by IMDb or Netflix. IMDb and Netflix are trademarks of their respective owners.
